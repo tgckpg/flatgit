@@ -228,7 +228,7 @@ func (r *Renderer) renderReadmeHTML(
 		return "", err
 	}
 
-	htmlBytes, err := renderMarkdownSafe(content)
+	htmlBytes, err := renderMarkdownSafe(content, readmePath, "raw/"+refSlug(repo.DefaultBranch))
 	if err != nil {
 		return "", err
 	}

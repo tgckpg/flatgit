@@ -170,7 +170,7 @@ func (r *Renderer) renderBlobEntry(
 	}
 
 	if !blob.Binary && isMarkdownPath(blob.Path) {
-		htmlBytes, err := renderMarkdownSafe(content)
+		htmlBytes, err := renderMarkdownSafe(content, e.Path, relPath(filepath.Dir(blobPath), filepath.Join(next, "raw", revSlug)))
 		if err != nil {
 			return err
 		}
