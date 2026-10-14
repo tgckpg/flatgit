@@ -15,8 +15,9 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
-// rawBase is the path from the rendered page to raw/<revision>.
-func renderMarkdownSafe(src []byte, markdownPath, rawBase string) ([]byte, error) {
+// rawBase and blobBase are paths from the rendered page to raw/<revision>
+// and blob/<revision>, respectively.
+func renderMarkdownSafe(src []byte, markdownPath, rawBase, blobBase string) ([]byte, error) {
 	md := goldmark.New(
 		goldmark.WithExtensions(extension.GFM),
 		goldmark.WithParserOptions(parser.WithAutoHeadingID()),
@@ -24,8 +25,13 @@ func renderMarkdownSafe(src []byte, markdownPath, rawBase string) ([]byte, error
 
 	doc := md.Parser().Parse(text.NewReader(src))
 	if err := ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
-		if img, ok := node.(*ast.Image); ok && entering {
-			img.Destination = []byte(markdownImageURL(string(img.Destination), markdownPath, rawBase))
+		if entering {
+			switch n := node.(type) {
+			case *ast.Image:
+				n.Destination = []byte(markdownImageURL(string(n.Destination), markdownPath, rawBase))
+			case *ast.Link:
+				n.Destination = []byte(markdownLinkURL(string(n.Destination), markdownPath, blobBase))
+			}
 		}
 		return ast.WalkContinue, nil
 	}); err != nil {
@@ -42,19 +48,33 @@ func renderMarkdownSafe(src []byte, markdownPath, rawBase string) ([]byte, error
 }
 
 func markdownImageURL(destination, markdownPath, rawBase string) string {
+	return markdownRepositoryURL(destination, markdownPath, rawBase, false)
+}
+
+func markdownLinkURL(destination, markdownPath, blobBase string) string {
+	return markdownRepositoryURL(destination, markdownPath, blobBase, true)
+}
+
+func markdownRepositoryURL(destination, markdownPath, base string, markdownOnly bool) string {
 	u, err := url.Parse(destination)
 	if err != nil || u.IsAbs() || u.Host != "" || strings.HasPrefix(destination, "//") || u.Path == "" {
 		return destination
 	}
+	if markdownOnly && !strings.EqualFold(path.Ext(u.Path), ".md") {
+		return destination
+	}
 
 	// Resolve within the repository, including repository-root paths. Clamp
-	// parent traversal at its root so images cannot escape the raw revision.
-	imagePath := u.Path
-	if !strings.HasPrefix(imagePath, "/") {
-		imagePath = path.Dir(markdownPath) + "/" + imagePath
+	// parent traversal at its root so destinations cannot escape the revision.
+	repoPath := u.Path
+	if !strings.HasPrefix(repoPath, "/") {
+		repoPath = path.Dir(markdownPath) + "/" + repoPath
 	}
-	imagePath = strings.TrimPrefix(path.Clean("/"+imagePath), "/")
-	u.Path = path.Join(rawBase, imagePath)
+	repoPath = strings.TrimPrefix(path.Clean("/"+repoPath), "/")
+	u.Path = path.Join(base, repoPath)
+	if markdownOnly {
+		u.Path += ".html"
+	}
 	u.RawPath = ""
 	return u.String()
 }
