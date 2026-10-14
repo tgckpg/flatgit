@@ -32,12 +32,19 @@ func New(gitCommand string, logger *slog.Logger) *Runner {
 
 func (r *Runner) waitRemoteLive(ctx context.Context, url string, timeout time.Duration) error {
 	const attempts = 5
+	// A reachability probe must not consume the clone/fetch transfer budget.
+	if timeout <= 0 || timeout > 5*time.Second {
+		timeout = 5 * time.Second
+	}
 
 	backoff := 500 * time.Millisecond
 
 	var lastErr error
 
 	for i := 0; i < attempts; i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		probeCtx, cancel := context.WithTimeout(ctx, timeout)
 
 		_, err := r.Output(probeCtx, "", "ls-remote", "--heads", url)
@@ -49,9 +56,16 @@ func (r *Runner) waitRemoteLive(ctx context.Context, url string, timeout time.Du
 		}
 
 		lastErr = err
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 
 		if i == attempts-1 {
 			break
+		}
+		if r.Logger != nil {
+			r.Logger.Warn("remote probe retry", "attempt", i+1,
+				"max_attempts", attempts, "timeout", timeout, "retry_in", backoff)
 		}
 
 		select {
@@ -63,7 +77,7 @@ func (r *Runner) waitRemoteLive(ctx context.Context, url string, timeout time.Du
 		backoff *= 2
 	}
 
-	return lastErr
+	return fmt.Errorf("remote probe failed after %d attempts: %w", attempts, lastErr)
 }
 
 func (r *Runner) EnsureMirror(ctx context.Context, repo config.Repo, cloneTimeout, fetchTimeout time.Duration) error {
@@ -123,6 +137,10 @@ func (r *Runner) EnsureMirror(ctx context.Context, repo config.Repo, cloneTimeou
 func (r *Runner) Output(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, r.GitCommand, args...)
 	cmd.Env = os.Environ()
+	// Git spawns transport helpers that can otherwise keep the output pipes open
+	// after CommandContext kills the Git process.
+	configureCancellation(cmd)
+	cmd.WaitDelay = time.Second
 
 	if dir != "" {
 		cmd.Dir = dir
@@ -157,9 +175,13 @@ func (r *Runner) Output(ctx context.Context, dir string, args ...string) ([]byte
 				"dur", dur,
 				"stdout_bytes", stdout.Len(),
 				"stderr", msg,
+				"context_error", ctx.Err(),
 			)
 		}
 
+		if ctx.Err() != nil {
+			return stdout.Bytes(), fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), ctx.Err(), msg)
+		}
 		return stdout.Bytes(), fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
 	}
 
