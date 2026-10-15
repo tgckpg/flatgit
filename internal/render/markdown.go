@@ -29,6 +29,7 @@ func renderMarkdownSafe(src []byte, markdownPath, rawBase, blobBase string) ([]b
 			switch n := node.(type) {
 			case *ast.Image:
 				n.Destination = []byte(markdownImageURL(string(n.Destination), markdownPath, rawBase))
+				n.SetAttributeString("data-md", "img")
 			case *ast.Link:
 				n.Destination = []byte(markdownLinkURL(string(n.Destination), markdownPath, blobBase))
 			}
@@ -44,6 +45,7 @@ func renderMarkdownSafe(src []byte, markdownPath, rawBase, blobBase string) ([]b
 	}
 
 	policy := bluemonday.UGCPolicy()
+	policy.AllowAttrs("data-md").OnElements("img")
 	return policy.SanitizeBytes(buf.Bytes()), nil
 }
 

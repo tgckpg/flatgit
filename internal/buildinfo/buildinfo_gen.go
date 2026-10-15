@@ -2,6 +2,6 @@ package buildinfo
 
 const (
     Version     = "dev"
-    GitRevision = "e9582f881b4cc2462eb5e02b88174c52d5894805"
-    Timestamp   = "20261014.051221"
+    GitRevision = "393d1b05164d0fb560d2a32df47d91f8a959ec59"
+    Timestamp   = "20261015.022007"
 )
